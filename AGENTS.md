@@ -1,44 +1,43 @@
-# AGENTS.md — nextjs-app (Fifa Pool)
+# Football Pool — agent notes
 
-## Quick start
-- `npm run dev` — dev server on http://localhost:3000
-- `npm run build` — production build
-- No lint / typecheck / test scripts in `package.json` (none configured)
+Next.js 16 App Router + Postgres (Supabase in prod, PGlite locally/tests). See README.md for the game and setup.
 
-## Architecture
-- **Next.js 15 App Router**, `@/*` maps to `./src/*`
-- **Supabase** is the database (group + knockout stages)
-- Two betting phases toggled via `StageContext` (localStorage key: `fifa-pool-stage`):
-  - **Group stage**: `init.sql` schema (tables: teams, matches, players, users, bets)
-  - **Knockout stage**: migration in `supabase/migrations/` (tables: rounds, knockout_matches, odds_snapshots, token_ledger, investment_ledger)
-- All pages / components are `'use client'`
-- API routes use `getServiceClient()` (`src/lib/supabase.ts:9`) — server-only Supabase service-role client
+## Commands
+- `npm test`: vitest. `tests/tournament-sim.test.ts` plays whole tournaments against `tests/fake-world.ts` (a fake Odds API with a simulated clock); run it after any engine change.
+- `npm run typecheck`, `npm run build`
+- `npm run demo` then `npm run dev`: local preview with simulated data (delete `.data/` to reset)
+- `npm run db:setup`: apply `db/schema.sql` (idempotent) to `DATABASE_URL`
 
-## Environment variables (see `.env.local.example`)
-- `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` — public
-- `SUPABASE_SERVICE_ROLE_KEY` — seed scripts + API routes (server-only)
-- `ODDS_API_KEY` — The Odds API (knockout fixture fetching + odds snapshots)
-- `BETTING_ENABLED=false` — disables group-stage betting POST
+## Layout
+- `db/schema.sql`: the whole schema. Table names intentionally differ from the 2026 app's.
+- `src/lib/db.ts`: `Db` = `query(sql, params)` + `tx(fn)`; pg or PGlite. Use `$1` params, never string-build SQL.
+- `src/lib/engine/`: everything automatic. `tick.ts` orchestrates; `sync.ts` (Odds API), `kickoff.ts` (auto/bot picks), `windows.ts` (champion window state machine), `stages.ts` (fixtures → stages by kickoff order and match counts).
+- `src/lib/standings.ts`: P/L and token points are computed from picks + fixtures; nothing derived is stored.
+- `src/lib/actions-core.ts`: player mutations with deadline checks (testable); `src/app/actions.ts` wraps them as server actions with auth.
+- `src/lib/formats.ts`: tournament formats and the auto-discovered competitions list.
+- `src/lib/calendar.ts`: hand-maintained dates of upcoming tournaments, display only (home page). Add new editions as they are announced.
 
-## Seed scripts (run from project root)
-- `node scripts/seed.mjs` — reads `team_metadata.csv`, `rosters.csv`, `odds.csv` from `../` (or `--data-dir`)
-- `node scripts/seed-knockout.mjs` — seeds round definitions (6 rounds), then `--fetch-fixtures` for real Odds API data
-- Both require `NEXT_PUBLIC_SUPABASE_URL` + `SUPABASE_SERVICE_ROLE_KEY` in environment
+## Rules of thumb
+- Engine functions take `ctx.now`; never call `new Date()` inside the engine (tests drive the clock).
+- Every engine step must be idempotent and safe to run concurrently (guarded `update ... where status = ... returning`).
+- Mind Odds API credits: `/events` and `/sports` are free; `/odds` costs 1 per region; `/scores` costs 2.
+- Others' picks are hidden until kickoff; others' tokens until the window closes. Keep it that way.
+- The old 2026 app is on the `main` branch.
 
-## Knockout admin flow (manual steps, also automated by cron)
-1. **Seed rounds** → `seed-knockout.mjs`
-2. **Fetch fixtures** → `POST /api/knockout/admin/assign-fixtures`
-3. **Open window** → `POST /api/knockout/admin/open-window` (credits tokens)
-4. **Users invest** tokens on teams via `POST /api/knockout/invest`
-5. **Snapshot odds** → `POST /api/knockout/admin/snapshot-odds`
-6. **Close window** → `POST /api/knockout/admin/close-window` (auto-allocates unspent tokens)
-7. **Set winners** → `POST /api/knockout/admin/set-winner` / `fetch-results`
-8. **Resolve tournament** → `POST /api/knockout/admin/resolve-tournament`
-- Vercel Cron (`vercel.json`) runs `GET /api/knockout/cron` hourly — auto-starts tournament, closes deadline-expired windows, snapshots odds. Idempotent.
+<!-- BEGIN:nextjs-agent-rules -->
 
-## Routes
-- `/` — GroupBetting or KnockoutBetting (based on stage)
-- `/admin` — AdminMatchManager or KnockoutAdmin
-- `/dashboard` — Leaderboard + DashboardChart or KnockoutDashboard
-- `/audit` — AuditTable or KnockoutAudit
-- API: `/api/matches`, `/api/bets`, `/api/leaderboard`, `/api/users`, `/api/chart`, `/api/betting-status`, `/api/knockout/*`
+## This is NOT the Next.js you know
+
+This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
+
+This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
+
+<!-- END:nextjs-agent-rules -->
+
+<!-- BEGIN:nextjs-agent-upgrade -->
+
+## Next.js upgrade reminders
+
+Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
+
+<!-- END:nextjs-agent-upgrade -->

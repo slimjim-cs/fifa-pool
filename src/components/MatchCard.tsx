@@ -1,192 +1,125 @@
 'use client'
 
-import { useState, useEffect } from 'react'
-import TeamMetaPanel from './TeamMetaPanel'
-import BetSelector from './BetSelector'
-import PitchGraphic from './PitchGraphic'
-import BenchList from './BenchList'
-import ProbabilityBar from './ProbabilityBar'
-import { fetchMatch, placeBet, fetchUserBets } from '@/lib/api'
-import { useUser } from '@/lib/UserContext'
-import { capitalizeName } from '@/lib/utils'
+import { useState, useTransition } from 'react'
+import { pickAction } from '@/app/actions'
+import { Countdown, LocalTime } from './client'
 
-interface Player {
+export interface MatchCardData {
   id: number
-  player_name: string
-  position: string
-  is_starter: boolean
-  pitch_left: number | null
-  pitch_top: number | null
+  home: string
+  away: string
+  homeFlag: string
+  awayFlag: string
+  kickoff: string
+  odds: { H: number; D: number; A: number; HD: number; AD: number } | null
+  probs: { H: number; D: number; A: number } | null
+  locked: boolean
+  completed: boolean
+  score: string | null
+  result: 'H' | 'D' | 'A' | null
+  myPick: string | null
+  mySource: string | null
+  myProfit: number | null
+  others: { name: string; pick: string | null; source: string }[]
+  review: string | null
+  stake: number
 }
 
-interface Match {
-  id: number
-  match_date: string
-  match_time: string
-  home_team: string
-  away_team: string
-  home_win_odds_decimal: number
-  draw_odds_decimal: number
-  away_win_odds_decimal: number
-  home_draw_combo_decimal: number
-  away_draw_combo_decimal: number
-  result: string | null
-  home_team_meta: Record<string, any> | null
-  away_team_meta: Record<string, any> | null
-}
+const LABEL = (d: MatchCardData): Record<string, string> => ({ H: d.home, D: 'Draw', A: d.away, HD: `${d.home} or draw`, AD: `${d.away} or draw` })
+const SHORT = (d: MatchCardData): Record<string, string> => ({ H: d.home, D: 'Draw', A: d.away, HD: '1X', AD: 'X2' })
 
-interface PitchData {
-  home_team_roster: Player[]
-  away_team_roster: Player[]
-}
+const wins = (pick: string, result: string) => pick === result || (pick === 'HD' && result !== 'A') || (pick === 'AD' && result !== 'H')
 
-interface Props {
-  match: Match
-  bettingEnabled?: boolean
-}
+export default function MatchCard({ d, canPick }: { d: MatchCardData; canPick: boolean }) {
+  const [pick, setPick] = useState(d.myPick)
+  const [error, setError] = useState<string | null>(null)
+  const [pending, start] = useTransition()
+  const open = !d.locked && new Date(d.kickoff).getTime() > Date.now()
+  const labels = LABEL(d)
 
-export default function MatchCard({ match, bettingEnabled = true }: Props) {
-  const { user } = useUser()
-  const [selectedBet, setSelectedBet] = useState<string | null>(null)
-  const [betPl, setBetPl] = useState<number | null>(null)
-  const [saving, setSaving] = useState(false)
-  const [showPitchFor, setShowPitchFor] = useState<'home' | 'away' | null>(null)
-  const [pitchData, setPitchData] = useState<PitchData | null>(null)
-  const [loadingPitch, setLoadingPitch] = useState(false)
-
-  const group = match.home_team_meta?.group ?? match.away_team_meta?.group
-
-  useEffect(() => {
-    if (!user) {
-      setSelectedBet(null)
-      setBetPl(null)
-      return
-    }
-    fetchUserBets(user.id, match.id).then((res) => {
-      const myBet = res.bets?.[0]
-      setSelectedBet(myBet?.bet_type ?? null)
-      setBetPl(myBet?.profit_loss ?? null)
-    })
-  }, [user?.id, match.id])
-
-  const handleBet = async (betType: string) => {
-    if (!user || saving) return
-    setSaving(true)
-    setSelectedBet(betType)
-    try {
-      await placeBet(user.id, match.id, betType)
-    } finally {
-      setSaving(false)
-    }
-  }
-
-  const handleTogglePitch = async (side: 'home' | 'away') => {
-    if (showPitchFor === side) {
-      setShowPitchFor(null)
-      return
-    }
-    setShowPitchFor(side)
-    if (!pitchData) {
-      setLoadingPitch(true)
-      try {
-        const data = await fetchMatch(match.id)
-        setPitchData(data)
-      } finally {
-        setLoadingPitch(false)
+  const choose = (p: string) => {
+    if (!canPick || !open) return
+    const prev = pick
+    setPick(p)
+    setError(null)
+    start(async () => {
+      const res = await pickAction(d.id, p)
+      if (res?.error) {
+        setPick(prev)
+        setError(res.error)
       }
-    }
+    })
   }
-
-  const settled = !!match.result
-  const noUser = !user
-  const resultLabel =
-    match.result === 'H' ? capitalizeName(match.home_team) :
-    match.result === 'A' ? capitalizeName(match.away_team) :
-    match.result === 'D' ? 'Draw' : null
 
   return (
-    <div className={`match-card ${settled ? 'settled' : ''}`}>
-      <div className="match-header">
-        <span className="match-date">{match.match_date}</span>
-        <span className="match-time">{match.match_time}</span>
-        {group && <span className="match-group">{group}</span>}
-        {resultLabel && <span className="match-result">{resultLabel}</span>}
+    <div className={`match ${open && canPick && !pick ? 'needs' : ''}`}>
+      <div className="match-top">
+        <span>
+          <LocalTime iso={d.kickoff} format="time" />
+          {open && <> · <Countdown iso={d.kickoff} /></>}
+        </span>
+        <span>
+          {open && canPick && !pick && <span className="pill amber">needs pick</span>}
+          {d.locked && !d.completed && <span className="pill blue">in play / awaiting result</span>}
+          {d.completed && <span className="pill">full time</span>}
+        </span>
       </div>
-
-      <div className="match-body">
-        <TeamMetaPanel side="home" country={match.home_team} meta={match.home_team_meta} />
-        <div className="match-center">
-          <div className="match-teams">
-            <span className="team-score home">{capitalizeName(match.home_team)}</span>
-            <span className="vs">vs</span>
-            <span className="team-score away">{capitalizeName(match.away_team)}</span>
-          </div>
-        </div>
-        <TeamMetaPanel side="away" country={match.away_team} meta={match.away_team_meta} />
+      <div className="teams">
+        <span className="home">{d.home} {d.homeFlag}</span>
+        <span className="score">{d.score ?? 'v'}</span>
+        <span>{d.awayFlag} {d.away}</span>
       </div>
-
-      <ProbabilityBar
-        homeTeam={match.home_team}
-        awayTeam={match.away_team}
-        homeOdds={match.home_win_odds_decimal}
-        drawOdds={match.draw_odds_decimal}
-        awayOdds={match.away_win_odds_decimal}
-      />
-
-      <BetSelector
-        match={match}
-        selected={selectedBet}
-        onSelect={handleBet}
-        disabled={settled || noUser || saving || !bettingEnabled}
-      />
-
-      {settled && betPl !== null && (
-        <div className={`bet-result ${betPl >= 0 ? 'won' : 'lost'}`}>
-          {betPl === 0 ? 'Skipped — $0.00' : betPl > 0 ? `Won +$${betPl.toFixed(2)}` : `Lost $${betPl.toFixed(2)}`}
+      {d.probs && (
+        <div className="probbar" title={`${d.home} ${(d.probs.H * 100).toFixed(0)}% · Draw ${(d.probs.D * 100).toFixed(0)}% · ${d.away} ${(d.probs.A * 100).toFixed(0)}%`}>
+          <span style={{ width: `${d.probs.H * 100}%` }} />
+          <span style={{ width: `${d.probs.D * 100}%` }} />
+          <span style={{ width: `${d.probs.A * 100}%` }} />
         </div>
       )}
-
-      {noUser && !settled && (
-        <div className="bet-result hint">Select a user above to place bets</div>
-      )}
-      {!noUser && !settled && !bettingEnabled && (
-        <div className="bet-result hint">Betting is currently closed</div>
-      )}
-
-      <div className="match-actions">
-        <button
-          className={`toggle-pitch-btn ${showPitchFor === 'home' ? 'active' : ''}`}
-          onClick={() => handleTogglePitch('home')}
-          disabled={loadingPitch}
-        >
-          {loadingPitch && !pitchData
-            ? 'Loading...'
-            : `Roster: ${capitalizeName(match.home_team)}`}
-        </button>
-        <button
-          className={`toggle-pitch-btn ${showPitchFor === 'away' ? 'active' : ''}`}
-          onClick={() => handleTogglePitch('away')}
-          disabled={loadingPitch}
-        >
-          {loadingPitch && !pitchData
-            ? 'Loading...'
-            : `Roster: ${capitalizeName(match.away_team)}`}
-        </button>
-      </div>
-
-      {showPitchFor && pitchData && (
-        <div className="pitch-section">
-          <PitchGraphic
-            teamName={showPitchFor === 'home' ? match.home_team : match.away_team}
-            opponentName={showPitchFor === 'home' ? match.away_team : match.home_team}
-            players={showPitchFor === 'home' ? pitchData.home_team_roster : pitchData.away_team_roster}
-          />
-          <BenchList
-            teamName={showPitchFor === 'home' ? match.home_team : match.away_team}
-            players={showPitchFor === 'home' ? pitchData.home_team_roster : pitchData.away_team_roster}
-          />
+      {d.odds ? (
+        <div className="picks">
+          {(['H', 'D', 'A', 'HD', 'AD'] as const).map((k) => {
+            const selected = pick === k
+            const won = d.result ? wins(k, d.result) : false
+            return (
+              <button
+                key={k}
+                className={`pick ${selected ? 'selected' : ''} ${d.result ? (won ? 'won' : 'lost') : ''}`}
+                disabled={!canPick || !open || pending}
+                onClick={() => choose(k)}
+                title={`${labels[k]}: win $${(d.stake * (d.odds![k] - 1)).toFixed(0)} on a $${d.stake} stake`}
+              >
+                <span className="lbl">{SHORT(d)[k]}</span>
+                <span className="odds">{d.odds![k].toFixed(2)}</span>
+                <span className="win">+${(d.stake * (d.odds![k] - 1)).toFixed(0)}</span>
+              </button>
+            )
+          })}
         </div>
+      ) : (
+        <p className="muted small">Odds not available yet. They usually appear a few days before kickoff.</p>
       )}
+      <div className="match-foot">
+        <span>
+          {error && <span className="msg error">{error}</span>}
+          {!error && d.mySource && d.mySource !== 'manual' && (
+            <span className="muted">Auto-pick: {pick ? labels[pick] : 'none (stake lost)'}</span>
+          )}
+          {!error && d.myProfit !== null && (
+            <span className={d.myProfit >= 0 ? 'pos' : 'neg'}> {d.myProfit >= 0 ? `Won +$${d.myProfit.toFixed(0)}` : `Lost $${Math.abs(d.myProfit).toFixed(0)}`}</span>
+          )}
+          {d.review && <span className="pill amber" title={d.review}>admin check</span>}
+        </span>
+        {d.locked && d.others.length > 0 && (
+          <span className="others">
+            {d.others.map((o) => (
+              <span key={o.name} className={`pill ${d.result && o.pick ? (wins(o.pick, d.result) ? 'green' : 'red') : ''}`} title={o.source !== 'manual' ? `${o.source} pick` : undefined}>
+                {o.name}: {o.pick ? SHORT(d)[o.pick] : 'missed'}{o.source === 'auto' || o.source === 'missed' ? '*' : ''}
+              </span>
+            ))}
+          </span>
+        )}
+      </div>
     </div>
   )
 }

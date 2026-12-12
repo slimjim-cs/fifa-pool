@@ -1,7 +1,8 @@
-import type { NextConfig } from "next";
+import type { NextConfig } from 'next'
 
 const nextConfig: NextConfig = {
-  /* config options here */
-};
+  // PGlite ships WebAssembly; keep it (and pg) out of the server bundle.
+  serverExternalPackages: ['@electric-sql/pglite', 'pg'],
+}
 
-export default nextConfig;
+export default nextConfig

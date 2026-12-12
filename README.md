@@ -1,36 +1,65 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Football Pool
 
-## Getting Started
+A private betting pool for men's international football tournaments (World Cup, Euros,
+Copa América, AFCON, Gold Cup, Asian Cup). It finds the tournament, fixtures, odds and
+results by itself through [The Odds API](https://the-odds-api.com).
 
-First, run the development server:
+**Two games per tournament** (full rules in the app under *Rules*):
+
+1. **Match picks:** a fake $100 on every group match (home / draw / away / 1X / X2).
+   No skipping: a missed pick becomes the favourite, or a lost stake (a per-tournament setting).
+   Everyone is paid at the kickoff odds, and picks are revealed at kickoff.
+2. **Champion tokens:** before each knockout round (plus once before the group stage)
+   everyone gets 32 new tokens to put on the eventual winner at that moment's odds.
+   Tokens on the champion pay `tokens × locked odds`.
+
+Benchmark bots (All Favourites / All Underdogs / All Draws) play automatically.
+
+## Setup (once)
+
+1. **Database:** create a free Supabase project (or reuse the 2026 one: table names don't clash).
+   Copy the *Transaction pooler* connection string from Project Settings → Database.
+2. **Env vars:** copy `.env.local.example` to `.env.local` and fill it in. Add the same
+   values in Vercel → Settings → Environment Variables.
+3. **Tables:** `npm install && npm run db:setup`
+4. **Deploy:** push to GitHub; Vercel builds it. `vercel.json` runs `/api/cron` daily.
+   Page views also trigger a sync (at most every 5 minutes). For hourly syncs when nobody's
+   visiting, set the two secrets described in `.github/workflows/sync.yml`.
+5. Sign in on `/login` (Admin section) with `ADMIN_PASSWORD`. Add bots under Admin → Players.
+   Friends sign themselves up with a name and PIN.
+
+That's it. When one of the supported tournaments goes live on The Odds API (usually a few
+weeks before kickoff, once bookmakers list matches), the daily sync creates the pool. You can
+also create one by hand in Admin.
+
+## How it runs itself
+
+Everything happens in `runTick()` (`src/lib/engine/tick.ts`). It's idempotent, and each step has its own cooldown:
+
+| Step | Odds API cost | When |
+| --- | --- | --- |
+| Discover tournaments (`/sports`) | free | daily |
+| Fixtures (`/events`) | free | every 30 min |
+| Match odds (`/odds`, h2h) | 1 per region | every 12 h, plus within 3 h of a kickoff |
+| Kickoff: freeze odds, bot and auto picks | none | at kickoff |
+| Results (`/scores`) | 2 | every 20 min while a match is over and unsettled |
+| Champion windows | 1 (outright odds, if available) | open when the round's teams are known, close at its first kickoff |
+
+A whole tournament uses about 200–300 credits, inside the free plan's 500/month. When
+credits run low the pool cuts back to essential calls. Anything it can't settle by itself
+(a final decided on penalties, a missing result) shows up under **Admin → Needs attention**.
+
+Champion odds come from the bookmakers' outright market when the API has one (it usually only
+does for the World Cup). Otherwise `src/lib/champion-model.ts` estimates them by fitting team
+ratings to the match odds and simulating the rest of the tournament.
+
+## Development
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm run demo     # fills a local embedded DB with a simulated tournament (no Supabase or API key needed)
+npm run dev      # http://localhost:3000. Sign in as Alice / 1234, admin password "admin"
+npm test         # unit tests + full-tournament simulations
+npm run typecheck
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
-
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
-
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
-
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Without `DATABASE_URL` the app uses PGlite (embedded Postgres) in `.data/`; delete that folder to reset.
