@@ -26,7 +26,7 @@ export default async function Home({ searchParams }: { searchParams: SearchParam
   }
 
   const now = Date.now()
-  const groupSeqs = new Set(stages.filter((s) => s.kind === 'group').map((s) => s.seq))
+  const groupSeqs = new Set(stages.filter((s) => s.has_picks).map((s) => s.seq))
   const myPicks = me
     ? new Set((await db.query<{ fixture_id: number }>(`select fixture_id from picks where participant_id = $1`, [me.id])).map((r) => r.fixture_id))
     : new Set<number>()

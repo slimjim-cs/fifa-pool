@@ -10,6 +10,7 @@ export interface NewTournament {
   stake?: number
   tokens_per_window?: number
   missed_pick_policy?: 'favorite' | 'loss'
+  starts_after?: Date | null
 }
 
 export async function createTournament(db: Db, t: NewTournament): Promise<Tournament> {
@@ -17,8 +18,8 @@ export async function createTournament(db: Db, t: NewTournament): Promise<Tourna
   if (!format) throw new Error(`Unknown format "${t.format}"`)
   return db.tx(async (tx) => {
     const [row] = await tx.query<Tournament>(
-      `insert into tournaments (name, sport_key, outright_key, format, stake, tokens_per_window, missed_pick_policy)
-       values ($1, $2, $3, $4, $5, $6, $7) returning *`,
+      `insert into tournaments (name, sport_key, outright_key, format, stake, tokens_per_window, missed_pick_policy, starts_after)
+       values ($1, $2, $3, $4, $5, $6, $7, $8) returning *`,
       [
         t.name,
         t.sport_key,
@@ -27,12 +28,18 @@ export async function createTournament(db: Db, t: NewTournament): Promise<Tourna
         t.stake ?? 100,
         t.tokens_per_window ?? 32,
         t.missed_pick_policy ?? 'favorite',
+        t.starts_after ?? null,
       ],
     )
     for (const [i, s] of format.stages.entries()) {
       await tx.query(
-        `insert into stages (tournament_id, seq, name, kind, match_count, has_window) values ($1, $2, $3, $4, $5, $6)`,
-        [row.id, i, s.name, s.kind, s.matchCount, defaultHasWindow(format.stages, i)],
+        `insert into stages (tournament_id, seq, name, kind, match_count, legs, byes, has_picks, has_window)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+        [
+          row.id, i, s.name, s.kind, s.matchCount, s.legs ?? 1, s.byes ?? 0,
+          s.kind === 'group' || (!!format.picksAllStages && s.kind !== 'placement'),
+          defaultHasWindow(format.stages, i),
+        ],
       )
     }
     return row

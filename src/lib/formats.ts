@@ -3,12 +3,16 @@ export type StageKind = 'group' | 'knockout' | 'placement'
 export interface StageDef {
   name: string
   kind: StageKind
-  matchCount: number
+  matchCount: number // fixtures, so a two-legged round of 8 ties is 16
+  legs?: number // 2 = two-legged ties decided on aggregate (default 1)
+  byes?: number // teams that skip earlier rounds and join at this stage
 }
 
 export interface FormatDef {
   label: string
   stages: StageDef[]
+  /** Match picks run on every stage, not just the group stage (club competitions). */
+  picksAllStages?: boolean
 }
 
 const G = (n: number): StageDef => ({ name: 'Group stage', kind: 'group', matchCount: n })
@@ -30,6 +34,19 @@ export const FORMATS: Record<string, FormatDef> = {
   teams24_third: { label: '24 teams: 6 groups, Round of 16, 3rd-place match (AFCON, Asian Cup)', stages: [G(36), R16, QF, SF, THIRD, FINAL] },
   teams16_third: { label: '16 teams: 4 groups, quarter-finals, 3rd-place match (Copa América)', stages: [G(24), QF, SF, THIRD, FINAL] },
   teams16: { label: '16 teams: 4 groups, quarter-finals, no 3rd-place match (Gold Cup to 2025)', stages: [G(24), QF, SF, FINAL] },
+  // Champions League from the knockout phase: play-offs (teams 9–24 of the league phase),
+  // then the top 8 join in the Round of 16. Every round but the final is two-legged.
+  ucl_knockout: {
+    label: 'Champions League knockouts: play-offs, R16 (+8 byes), QF, SF two-legged; one-off final',
+    picksAllStages: true,
+    stages: [
+      { name: 'Knockout play-offs', kind: 'knockout', matchCount: 16, legs: 2 },
+      { name: 'Round of 16', kind: 'knockout', matchCount: 16, legs: 2, byes: 8 },
+      { name: 'Quarter-finals', kind: 'knockout', matchCount: 8, legs: 2 },
+      { name: 'Semi-finals', kind: 'knockout', matchCount: 4, legs: 2 },
+      FINAL,
+    ],
+  },
   // Gold Cup 2027+: 2 groups of 8, each team plays 4 of its group (32 matches), top 4 of each group advance.
   teams16_two_groups: { label: '16 teams: 2 groups of 8 (4 games each), quarter-finals (Gold Cup 2027+)', stages: [G(32), QF, SF, FINAL] },
 }
@@ -49,10 +66,16 @@ export interface CompetitionPreset {
   sportKey: string
   name: string
   format: keyof typeof FORMATS
+  /**
+   * Club competitions run all season, so the API always lists them. A pool is only
+   * auto-created from a matching entry in the calendar (src/lib/calendar.ts), whose
+   * start date also sets starts_after (earlier matches are ignored).
+   */
+  fromCalendar?: boolean
 }
 
 /**
- * Men's international tournaments the app knows how to run. When one of these
+ * Tournaments the app knows how to run (men's international, plus the Champions League). When one of these
  * becomes active on The Odds API, the daily sync creates a tournament for it
  * automatically (disable with AUTO_CREATE_TOURNAMENTS=false). The outright
  * (winner) market is discovered at runtime, since the API only lists it some years.
@@ -64,4 +87,5 @@ export const COMPETITIONS: CompetitionPreset[] = [
   { sportKey: 'soccer_africa_cup_of_nations', name: 'Africa Cup of Nations', format: 'teams24_third' },
   { sportKey: 'soccer_concacaf_gold_cup', name: 'CONCACAF Gold Cup', format: 'teams16_two_groups' },
   { sportKey: 'soccer_afc_asian_cup', name: 'AFC Asian Cup', format: 'teams24_third' },
+  { sportKey: 'soccer_uefa_champs_league', name: 'UEFA Champions League', format: 'ucl_knockout', fromCalendar: true },
 ]

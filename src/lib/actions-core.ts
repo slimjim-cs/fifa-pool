@@ -6,14 +6,14 @@ export class UserError extends Error {}
 
 const PICKS: PickType[] = ['H', 'D', 'A', 'HD', 'AD']
 
-/** Save or change a group-stage pick. Only allowed before kickoff. */
+/** Save or change a match pick (stages with has_picks). Only allowed before kickoff. */
 export async function savePick(db: Db, participantId: number, fixtureId: number, pick: string, now = new Date()) {
   if (!PICKS.includes(pick as PickType)) throw new UserError('Invalid pick')
   const rows = await db.query(
     `insert into picks (fixture_id, participant_id, pick, source, updated_at)
      select f.id, $2, $3, 'manual', $4
      from fixtures f join stages s on s.tournament_id = f.tournament_id and s.seq = f.stage_seq
-     where f.id = $1 and not f.locked and f.kickoff_at > $4 and s.kind = 'group'
+     where f.id = $1 and not f.locked and f.kickoff_at > $4 and s.has_picks
      on conflict (fixture_id, participant_id)
        do update set pick = excluded.pick, source = 'manual', updated_at = excluded.updated_at
      returning fixture_id`,
@@ -67,5 +67,27 @@ export async function saveAllocations(
         [tournamentId, stageSeq, participantId, a.team, a.tokens, now],
       )
     }
+  })
+}
+
+/**
+ * Admin: the teams that skip early rounds (the Champions League top 8 go straight to
+ * the Round of 16). They're needed before the first champion window can open, since
+ * they're still in the competition but don't appear in the play-off fixtures.
+ */
+export async function setExtraTeams(db: Db, tournamentId: number, teams: string[]) {
+  const clean = [...new Set(teams.map((t) => t.trim()).filter(Boolean))]
+  await db.tx(async (tx) => {
+    const stages = await tx.query<{ byes: number; has_window: boolean; window_status: string }>(
+      `select byes, has_window, window_status from stages where tournament_id = $1 for update`,
+      [tournamentId],
+    )
+    const needed = stages.reduce((n, s) => n + s.byes, 0)
+    if (needed === 0) throw new UserError('This tournament has no byes')
+    if (clean.length !== needed) throw new UserError(`Choose exactly ${needed} teams (you chose ${clean.length})`)
+    if (stages.some((s) => s.has_window && (s.window_status === 'open' || s.window_status === 'closed'))) {
+      throw new UserError('A champion window has already opened, so the teams with byes can no longer change')
+    }
+    await tx.query(`update tournaments set extra_teams = $2 where id = $1`, [tournamentId, clean])
   })
 }

@@ -32,7 +32,7 @@ async function simulate(db: Db, world: FakeWorld, ids: Awaited<ReturnType<typeof
     // Alice picks the home side on even fixtures, an hour or so before kickoff.
     const open = await db.query<Fixture>(
       `select f.* from fixtures f join stages s on s.tournament_id = f.tournament_id and s.seq = f.stage_seq
-       where s.kind = 'group' and not f.locked and f.kickoff_at > $1 and f.kickoff_at <= $2
+       where s.has_picks and not f.locked and f.kickoff_at > $1 and f.kickoff_at <= $2
          and not exists (select 1 from picks p where p.fixture_id = f.id and p.participant_id = $3)`,
       [now, new Date(t + 2 * HOUR), ids.alice],
     )

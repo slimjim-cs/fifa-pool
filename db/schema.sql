@@ -122,3 +122,20 @@ create table if not exists app_state (
   last_tick_at     timestamptz
 );
 insert into app_state (id) values (1) on conflict (id) do nothing;
+
+-- ── Additions (club competitions, two-legged ties). Idempotent. ──────────
+-- starts_after: ignore API events before this (e.g. the Champions League league
+--   phase when the pool covers only the knockouts).
+-- extra_teams: teams that join in a later round (byes), entered by the admin.
+-- known_teams: every team name the API has listed for this competition, for pickers.
+alter table tournaments add column if not exists starts_after timestamptz;
+alter table tournaments add column if not exists extra_teams text[] not null default '{}';
+alter table tournaments add column if not exists known_teams text[] not null default '{}';
+-- legs: 2 = two-legged ties (decided on aggregate). byes: teams joining at this stage.
+-- has_picks: the $-per-match game runs on this stage (group stages; every stage for clubs).
+alter table stages add column if not exists legs int not null default 1;
+alter table stages add column if not exists byes int not null default 0;
+alter table stages add column if not exists has_picks boolean;
+update stages set has_picks = (kind = 'group') where has_picks is null;
+alter table stages alter column has_picks set default false;
+alter table stages alter column has_picks set not null;

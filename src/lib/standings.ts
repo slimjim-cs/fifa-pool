@@ -29,7 +29,7 @@ export interface GroupStandings {
 
 export async function groupStandings(db: Db, t: Tournament): Promise<GroupStandings> {
   const stages = await getStages(db, t.id)
-  const groupSeqs = new Set(stages.filter((s) => s.kind === 'group').map((s) => s.seq))
+  const groupSeqs = new Set(stages.filter((s) => s.has_picks).map((s) => s.seq))
   const fixtures = (await getFixtures(db, t.id)).filter((f) => groupSeqs.has(f.stage_seq) && f.locked)
   const picks = await db.query<Pick>(
     `select p.* from picks p join fixtures f on f.id = p.fixture_id where f.tournament_id = $1 and f.locked`,

@@ -80,6 +80,6 @@ export function flag(team: string): string {
   const n = normalizeTeam(team)
   if (SUBDIVISIONS[n]) return SUBDIVISIONS[n]
   const iso = ISO[n]
-  if (!iso) return '\u{1F3F3}' // white flag
+  if (!iso) return '' // clubs and unknown teams: no flag
   return String.fromCodePoint(...[...iso].map((c) => 0x1f1e6 + c.charCodeAt(0) - 65))
 }

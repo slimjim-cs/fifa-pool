@@ -1,8 +1,8 @@
 # Football Pool
 
 A private betting pool for men's international football tournaments (World Cup, Euros,
-Copa América, AFCON, Gold Cup, Asian Cup). It finds the tournament, fixtures, odds and
-results by itself through [The Odds API](https://the-odds-api.com).
+Copa América, AFCON, Gold Cup, Asian Cup), plus the Champions League knockouts. It finds
+the tournament, fixtures, odds and results by itself through [The Odds API](https://the-odds-api.com).
 
 **Two games per tournament** (full rules in the app under *Rules*):
 
@@ -14,6 +14,14 @@ results by itself through [The Odds API](https://the-odds-api.com).
    Tokens on the champion pay `tokens × locked odds`.
 
 Benchmark bots (All Favourites / All Underdogs / All Draws) play automatically.
+
+**Champions League** (format `ucl_knockout`): the pool covers the knockout phase only. Match picks
+run on every leg of every round; ties are decided on aggregate; champion tokens before the
+play-offs, R16, QF and SF. Because the API lists the competition all season, the pool is only
+created from its entry in `src/lib/calendar.ts` (45 days before its start date), and matches
+before that date are ignored. **Each season:** add the new knockout dates to the calendar, and
+once the league phase ends, tick the 8 teams with byes under *Admin → Tournaments* so they're in
+the first token window (otherwise that window is skipped).
 
 ## Setup (once)
 

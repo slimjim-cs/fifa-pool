@@ -1,6 +1,7 @@
 import { championProbabilities, probabilityToOdds, type RatedMatch } from '../champion-model'
 import { consensusOutright } from '../odds-math'
 import { sameTeam } from '../teams'
+import { tieProbability, tiesOf } from '../ties'
 import { getFixtures, getStages } from '../tournaments'
 import { type Fixture, type Participant, type Stage, type Tournament, type WindowOdds, fixtureOdds } from '../types'
 import { type EngineCtx, recordSync } from './context'
@@ -20,16 +21,28 @@ import { feederStage } from './stages'
  * nothing depends on a one-off trigger firing at the right moment.
  */
 
-export function eligibleTeams(stage: Stage, stages: Stage[], fixtures: Fixture[]): string[] | null {
+export function eligibleTeams(stage: Stage, stages: Stage[], fixtures: Fixture[], extraTeams: string[] = []): string[] | null {
+  // Teams with a bye that join after this stage are still alive and can get tokens
+  // (the Champions League top 8 skip the play-offs). They come from the admin.
+  const byesFrom = (seq: number) => stages.filter((s) => s.seq >= seq).reduce((n, s) => n + (s.byes ?? 0), 0)
+  const withByes = (teams: string[], needed: number): string[] | null => {
+    if (needed === 0) return teams
+    const extra = extraTeams.filter((x) => !teams.some((y) => sameTeam(x, y)))
+    return extra.length >= needed ? [...teams, ...extra] : null
+  }
+
   const own = fixtures.filter((f) => f.stage_seq === stage.seq)
   if (own.length === stage.match_count) {
-    return [...new Set(own.flatMap((f) => [f.home_team, f.away_team]))]
+    return withByes([...new Set(own.flatMap((f) => [f.home_team, f.away_team]))], byesFrom(stage.seq + 1))
   }
   const feeder = feederStage(stages, stage.seq)
   if (stage.kind === 'knockout' && feeder && feeder.kind === 'knockout') {
+    // One winner per tie, stored on the deciding leg.
     const prev = fixtures.filter((f) => f.stage_seq === feeder.seq)
-    if (prev.length === feeder.match_count && prev.every((f) => f.completed && f.winner)) {
-      return prev.map((f) => f.winner!)
+    const ties = feeder.match_count / (feeder.legs ?? 1)
+    const winners = prev.filter((f) => f.completed && f.winner).map((f) => f.winner!)
+    if (prev.length === feeder.match_count && winners.length === ties) {
+      return withByes(winners, byesFrom(stage.seq))
     }
   }
   return null
@@ -84,14 +97,17 @@ export async function buildWindowOdds(
       })
     } else {
       const own = fixtures.filter((f) => f.stage_seq === stage.seq)
+      const legs = stage.legs ?? 1
       probs = championProbabilities({
         kind: 'knockout',
         ratingMatches,
         teams,
         pairings:
-          own.length === stage.match_count
-            ? own.map((f) => ({ home: f.home_team, away: f.away_team, odds: fixtureOdds(f) }))
-            : undefined,
+          own.length !== stage.match_count
+            ? undefined
+            : legs === 1
+              ? own.map((f) => ({ home: f.home_team, away: f.away_team, odds: fixtureOdds(f) }))
+              : tiesOf(own).map((tie) => ({ home: tie.teams[0], away: tie.teams[1], odds: null, p: tieProbability(tie, legs) })),
       })
     }
     for (const team of missing) out.set(team, { decimal_odds: probabilityToOdds(probs.get(team) ?? 0), source: 'model' })
@@ -107,8 +123,20 @@ export async function processWindows(ctx: EngineCtx, t: Tournament) {
 
   for (const stage of stages.filter((s) => s.has_window)) {
     if (stage.window_status === 'pending') {
-      const teams = eligibleTeams(stage, stages, fixtures)
-      if (!teams) continue
+      const teams = eligibleTeams(stage, stages, fixtures, t.extra_teams ?? [])
+      if (!teams) {
+        const started = firstKickoff(stage, fixtures)
+        if (started && started <= ctx.now) {
+          const needsByes = stages.some((s) => s.seq > stage.seq && s.byes > 0) && (t.extra_teams ?? []).length === 0
+          const note = needsByes ? 'The teams with byes weren’t entered before the first kickoff' : 'Line-up wasn’t known before the first kickoff'
+          await ctx.db.query(
+            `update stages set window_status = 'skipped', window_note = $3 where tournament_id = $1 and seq = $2 and window_status = 'pending'`,
+            [t.id, stage.seq, note],
+          )
+          ctx.actions.push(`[t${t.id}] ${stage.name} window skipped (${note})`)
+        }
+        continue
+      }
       const closes = firstKickoff(stage, fixtures)
       if (closes && closes <= ctx.now) {
         await ctx.db.query(

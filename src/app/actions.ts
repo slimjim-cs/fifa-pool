@@ -2,7 +2,7 @@
 
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
-import { UserError, saveAllocations, savePick } from '@/lib/actions-core'
+import { UserError, saveAllocations, savePick, setExtraTeams } from '@/lib/actions-core'
 import {
   checkAdminPassword,
   clearSession,
@@ -17,6 +17,7 @@ import { getDb } from '@/lib/db'
 import { runTick } from '@/lib/engine/tick'
 import { getOddsApi } from '@/lib/odds-api'
 import { resultFromScore } from '@/lib/odds-math'
+import { aggregateOutcome, decidingLeg, tiesOf } from '@/lib/ties'
 import { createTournament } from '@/lib/tournaments'
 import type { Fixture, Participant } from '@/lib/types'
 
@@ -184,11 +185,27 @@ export async function setResultAction(_: ActionState, form: FormData): Promise<A
     if (!Number.isInteger(hs) || !Number.isInteger(as) || hs < 0 || as < 0) throw new UserError('Enter both scores')
     const result = resultFromScore(hs, as)
     const winnerField = String(form.get('winner') ?? '')
-    const [stage] = await db.query<{ kind: string }>(`select kind from stages where tournament_id = $1 and seq = $2`, [f.tournament_id, f.stage_seq])
+    const [stage] = await db.query<{ kind: string; legs: number }>(
+      `select kind, legs from stages where tournament_id = $1 and seq = $2`,
+      [f.tournament_id, f.stage_seq],
+    )
     let winner: string | null = null
-    if (stage?.kind !== 'group') {
+    if (stage && stage.kind !== 'group' && stage.legs === 1) {
       winner = result === 'H' ? f.home_team : result === 'A' ? f.away_team : winnerField || null
       if (!winner) throw new UserError('Level score: choose who won on penalties')
+    } else if (stage && stage.legs > 1) {
+      // Two-legged tie: only the deciding leg carries the winner, on aggregate.
+      const stageFixtures = await db.query<Fixture>(`select * from fixtures where tournament_id = $1 and stage_seq = $2`, [f.tournament_id, f.stage_seq])
+      const tie = tiesOf(stageFixtures).find((x) => x.legs.some((l) => l.id === id))
+      if (tie && decidingLeg(tie, stage.legs)?.id === id) {
+        const legs = tie.legs.map((l) => (l.id === id ? { ...l, completed: true, home_score: hs, away_score: as } : l))
+        const outcome = aggregateOutcome({ ...tie, legs }, stage.legs)
+        if (outcome.status === 'won') winner = outcome.winner
+        else if (outcome.status === 'level') {
+          winner = winnerField || null
+          if (!winner) throw new UserError('Level on aggregate: choose who went through')
+        }
+      }
     }
     await db.query(
       `update fixtures set completed = true, manual = true, home_score = $2, away_score = $3, result = $4, winner = $5, needs_review = null
@@ -245,5 +262,19 @@ export async function participantAction(id: number, op: 'reset_pin' | 'toggle_ac
       return 'PIN cleared: they set a new one next time they sign in'
     }
     await db.query(`update participants set active = not active where id = $1`, [id])
+  })
+}
+
+export async function setExtraTeamsAction(_: ActionState, form: FormData): Promise<ActionState> {
+  await requireAdmin()
+  return guard(async () => {
+    const db = await getDb()
+    const teams = [
+      ...form.getAll('team').map(String),
+      ...String(form.get('more') ?? '').split(/\r?\n|,/),
+    ]
+    await setExtraTeams(db, Number(form.get('tournament_id')), teams)
+    await runTick({ db, api: getOddsApi() })
+    return 'Teams with byes saved'
   })
 }

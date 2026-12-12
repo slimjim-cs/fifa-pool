@@ -1,4 +1,4 @@
-import { addParticipantAction, createTournamentAction, setOddsAction, setResultAction, updateStageAction, updateTournamentAction } from '../actions'
+import { addParticipantAction, createTournamentAction, setExtraTeamsAction, setOddsAction, setResultAction, updateStageAction, updateTournamentAction } from '../actions'
 import { DismissButton, ParticipantButtons, SyncButton } from './buttons'
 import { ActionForm, LocalTime } from '@/components/client'
 import { requireAdmin } from '@/lib/auth'
@@ -20,14 +20,27 @@ export default async function AdminPage() {
     ),
     db.query<{ last_tick_at: Date | null }>(`select last_tick_at from app_state where id = 1`),
   ])
-  const attention = await db.query<Fixture & { kind: string; tname: string }>(
-    `select f.*, s.kind, t.name as tname from fixtures f
+  const attention = await db.query<Fixture & { kind: string; legs: number; tname: string }>(
+    `select f.*, s.kind, s.legs, t.name as tname from fixtures f
      join stages s on s.tournament_id = f.tournament_id and s.seq = f.stage_seq
      join tournaments t on t.id = f.tournament_id
      where t.status = 'active' and (f.needs_review is not null or (f.locked and not f.completed and f.kickoff_at < now() - interval '3 hours'))
      order by f.kickoff_at`,
   )
   const stagesByT = new Map(await Promise.all(tournaments.map(async (t) => [t.id, await getStages(db, t.id)] as const)))
+  const byesNeeded = (id: number) => (stagesByT.get(id) ?? []).reduce((n, s) => n + s.byes, 0)
+  const missingByes = tournaments.filter((t) => t.status === 'active' && byesNeeded(t.id) > 0 && t.extra_teams.length === 0)
+  const fixtureTeams = new Map(
+    await Promise.all(
+      tournaments.filter((t) => byesNeeded(t.id) > 0).map(async (t) => {
+        const rows = await db.query<{ team: string }>(
+          `select home_team as team from fixtures where tournament_id = $1 union select away_team from fixtures where tournament_id = $1`,
+          [t.id],
+        )
+        return [t.id, new Set(rows.map((r) => r.team))] as const
+      }),
+    ),
+  )
   const apiConfigured = !!process.env.ODDS_API_KEY
 
   return (
@@ -48,8 +61,17 @@ export default async function AdminPage() {
           <SyncButton />
         </div>
         <div className="card stack">
-          <h2>Needs attention ({attention.length})</h2>
-          {attention.length === 0 && <p className="muted small">Nothing. Results, odds and windows are all up to date.</p>}
+          <h2>Needs attention ({attention.length + missingByes.length})</h2>
+          {attention.length + missingByes.length === 0 && <p className="muted small">Nothing. Results, odds and windows are all up to date.</p>}
+          {missingByes.map((t) => (
+            <div key={t.id} className="card tight small">
+              <b>{t.name}: enter the {byesNeeded(t.id)} teams with byes</b>
+              <div className="muted">
+                They skip the first round, so the first champion window can&apos;t open without them. Set them under
+                Tournaments below once the draw is known.
+              </div>
+            </div>
+          ))}
           {attention.map((f) => (
             <div key={f.id} className="card tight stack">
               <div className="small">
@@ -62,7 +84,7 @@ export default async function AdminPage() {
                 <input name="away_score" type="number" min={0} placeholder="Away" style={{ width: 70 }} defaultValue={f.away_score ?? undefined} />
                 {f.kind !== 'group' && (
                   <select name="winner" defaultValue="">
-                    <option value="">Winner if level…</option>
+                    <option value="">{f.legs > 1 ? 'Through if level on aggregate…' : 'Winner if level…'}</option>
                     <option value={f.home_team}>{f.home_team}</option>
                     <option value={f.away_team}>{f.away_team}</option>
                   </select>
@@ -112,6 +134,32 @@ export default async function AdminPage() {
               </label>
               <button className="btn small">Save</button>
             </ActionForm>
+            {byesNeeded(t.id) > 0 && (
+              <div className="card tight stack">
+                <b className="small">Teams with byes ({t.extra_teams.length}/{byesNeeded(t.id)})</b>
+                <p className="muted small">
+                  The top {byesNeeded(t.id)} of the league phase skip the play-offs. Tick them here so they can get tokens in
+                  the first champion window.{t.extra_teams.length > 0 && <> Current: {t.extra_teams.join(', ')}.</>}
+                </p>
+                <ActionForm action={setExtraTeamsAction} className="stack">
+                  <input type="hidden" name="tournament_id" value={t.id} />
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 14px' }}>
+                    {t.known_teams
+                      .filter((name) => !fixtureTeams.get(t.id)?.has(name) || t.extra_teams.includes(name))
+                      .map((name) => (
+                        <label key={name} className="small">
+                          <input type="checkbox" name="team" value={name} defaultChecked={t.extra_teams.includes(name)} /> {name}
+                        </label>
+                      ))}
+                  </div>
+                  <label className="field small">
+                    Not listed? Type names, one per line
+                    <textarea name="more" rows={2} />
+                  </label>
+                  <div><button className="btn small">Save teams with byes</button></div>
+                </ActionForm>
+              </div>
+            )}
             <div className="table-wrap">
               <table>
                 <thead><tr><th>Stage</th><th className="r">Matches</th><th>Window before it</th><th>Window status</th><th /></tr></thead>

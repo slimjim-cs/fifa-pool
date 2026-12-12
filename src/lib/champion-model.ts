@@ -32,11 +32,21 @@ export type ModelInput =
       kind: 'knockout'
       ratingMatches: RatedMatch[]
       teams: string[]
-      /** First-round pairings if known, with their odds when priced. */
-      pairings?: { home: string; away: string; odds: MatchOdds | null }[]
+      /**
+       * First-round pairings if known, with their odds when priced, or p = chance the
+       * home side goes through (two-legged ties). Teams in no pairing have a bye.
+       */
+      pairings?: Pairing[]
       sims?: number
       seed?: number
     }
+
+export interface Pairing {
+  home: string
+  away: string
+  odds: MatchOdds | null
+  p?: number | null
+}
 
 const sigmoid = (x: number) => 1 / (1 + Math.exp(-x))
 const logit = (p: number) => Math.log(p / (1 - p))
@@ -113,9 +123,11 @@ export function championProbabilities(input: ModelInput): Map<string, number> {
   const rand = mulberry32(input.seed ?? 12345)
   const wins = new Map<string, number>()
 
-  const advance = (a: string, b: string, odds?: MatchOdds | null): string => {
+  const advance = (a: string, b: string, odds?: MatchOdds | null, p?: number | null): string => {
     let pA: number
-    if (odds) {
+    if (p != null) {
+      pA = p
+    } else if (odds) {
       const p = impliedProbs(odds)
       pA = p.H + p.D / 2
     } else {
@@ -124,10 +136,11 @@ export function championProbabilities(input: ModelInput): Map<string, number> {
     return rand() < pA ? a : b
   }
 
-  const playKnockout = (teams: string[], pairings?: { home: string; away: string; odds: MatchOdds | null }[]) => {
+  const playKnockout = (teams: string[], pairings?: Pairing[]) => {
     let alive: string[]
     if (pairings && pairings.length > 0) {
-      alive = pairings.map((p) => advance(p.home, p.away, p.odds))
+      const paired = new Set(pairings.flatMap((p) => [p.home, p.away]))
+      alive = [...pairings.map((p) => advance(p.home, p.away, p.odds, p.p)), ...teams.filter((t) => !paired.has(t))]
     } else {
       alive = teams
     }

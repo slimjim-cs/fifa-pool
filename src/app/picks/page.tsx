@@ -21,7 +21,8 @@ export default async function PicksPage({ searchParams }: { searchParams: Search
   const me = await currentPlayer()
   const view = typeof sp.view === 'string' ? sp.view : me ? 'todo' : 'upcoming'
 
-  const groupSeqs = new Set(stages.filter((s) => s.kind === 'group').map((s) => s.seq))
+  const groupSeqs = new Set(stages.filter((s) => s.has_picks).map((s) => s.seq))
+  const everyStage = stages.some((s) => s.has_picks && s.kind !== 'group')
   const group = fixtures.filter((f) => groupSeqs.has(f.stage_seq))
   const picks = await db.query<Pick & { name: string }>(
     `select p.*, pa.name from picks p join participants pa on pa.id = p.participant_id
@@ -93,7 +94,7 @@ export default async function PicksPage({ searchParams }: { searchParams: Search
         </div>
       </div>
       <p className="muted small" style={{ marginBottom: 8 }}>
-        ${t.stake} on every group match. You can change a pick until kickoff; everyone is paid at the odds shown at kickoff.
+        ${t.stake} on every {everyStage ? '' : 'group '}match{stages.some((s) => s.legs > 1) ? ' (each leg of a two-legged tie counts separately)' : ''}. You can change a pick until kickoff; everyone is paid at the odds shown at kickoff.
         Missed picks become {t.missed_pick_policy === 'favorite' ? 'the favourite' : 'a lost stake'} (marked *).
       </p>
       {!me && (

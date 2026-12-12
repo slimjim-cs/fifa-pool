@@ -3,7 +3,7 @@
 Next.js 16 App Router + Postgres (Supabase in prod, PGlite locally/tests). See README.md for the game and setup.
 
 ## Commands
-- `npm test`: vitest. `tests/tournament-sim.test.ts` plays whole tournaments against `tests/fake-world.ts` (a fake Odds API with a simulated clock); run it after any engine change.
+- `npm test`: vitest. `tests/tournament-sim.test.ts` and `tests/ucl-sim.test.ts` play whole tournaments against fake Odds APIs (`tests/fake-world.ts`, `tests/fake-ucl.ts`) with a simulated clock; run them after any engine change.
 - `npm run typecheck`, `npm run build`
 - `npm run demo` then `npm run dev`: local preview with simulated data (delete `.data/` to reset)
 - `npm run db:setup`: apply `db/schema.sql` (idempotent) to `DATABASE_URL`
@@ -15,7 +15,9 @@ Next.js 16 App Router + Postgres (Supabase in prod, PGlite locally/tests). See R
 - `src/lib/standings.ts`: P/L and token points are computed from picks + fixtures; nothing derived is stored.
 - `src/lib/actions-core.ts`: player mutations with deadline checks (testable); `src/app/actions.ts` wraps them as server actions with auth.
 - `src/lib/formats.ts`: tournament formats and the auto-discovered competitions list.
-- `src/lib/calendar.ts`: hand-maintained dates of upcoming tournaments, display only (home page). Add new editions as they are announced.
+- `src/lib/calendar.ts`: hand-maintained dates of upcoming tournaments (home page). Club competitions (`fromCalendar`) are only auto-created from an entry here.
+- `src/lib/ties.ts`: two-legged ties (stage `legs = 2`). The tie winner is stored on the deciding leg only. Stage `byes` = teams joining at that stage; the admin enters them (`tournaments.extra_teams`).
+- `stages.has_picks` says which stages run match picks; never test `kind === 'group'` for that.
 
 ## Rules of thumb
 - Engine functions take `ctx.now`; never call `new Date()` inside the engine (tests drive the clock).

@@ -13,6 +13,9 @@ export interface Tournament {
   status: 'active' | 'complete' | 'archived'
   champion: string | null
   created_at: Date
+  starts_after: Date | null
+  extra_teams: string[]
+  known_teams: string[]
 }
 
 export interface Stage {
@@ -21,6 +24,9 @@ export interface Stage {
   name: string
   kind: StageKind
   match_count: number
+  legs: number
+  byes: number
+  has_picks: boolean
   has_window: boolean
   window_status: 'pending' | 'open' | 'closed' | 'skipped'
   window_opened_at: Date | null
