@@ -8,6 +8,7 @@ import { createTournament, getFixtures, getStages } from '../tournaments'
 import type { Fixture, Tournament } from '../types'
 import { type EngineCtx, HOUR, MINUTE, creditsRemaining, lastSync, recordSync, since } from './context'
 import { assignStages } from './stages'
+import { env } from '../env'
 
 const DAY = 24 * HOUR
 
@@ -319,7 +320,7 @@ export async function discoverTournaments(ctx: EngineCtx, force = false) {
       for (const t of existing.filter((x) => x.sport_key === preset.sportKey && x.status === 'active' && !x.outright_key)) {
         if (outright?.active) await ctx.db.query(`update tournaments set outright_key = $2 where id = $1`, [t.id, outright.key])
       }
-      if (!sport?.active || process.env.AUTO_CREATE_TOURNAMENTS === 'false') continue
+      if (!sport?.active || env('AUTO_CREATE_TOURNAMENTS') === 'false') continue
       let name: string
       let startsAfter: Date | null = null
       let events: ApiEvent[]

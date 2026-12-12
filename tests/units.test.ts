@@ -137,3 +137,17 @@ describe('tournament calendar', () => {
     expect(daysUntil('2027-06-17', new Date('2027-06-10T23:00:00Z'))).toBe(7)
   })
 })
+
+describe('env', () => {
+  it('forgives quotes, spaces and a pasted NAME= prefix', async () => {
+    const { env } = await import('../src/lib/env')
+    const url = 'postgresql://u:p@host.example.com:6543/postgres'
+    for (const raw of [url, `'${url}'`, `"${url}"`, ` ${url} `, `DATABASE_URL=${url}`, `DATABASE_URL='${url}'`]) {
+      process.env.TEST_DB = raw.replace('DATABASE_URL', 'TEST_DB')
+      expect(env('TEST_DB')).toBe(url)
+    }
+    process.env.TEST_DB = '  '
+    expect(env('TEST_DB')).toBeUndefined()
+    delete process.env.TEST_DB
+  })
+})

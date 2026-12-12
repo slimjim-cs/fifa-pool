@@ -20,6 +20,7 @@ import { resultFromScore } from '@/lib/odds-math'
 import { aggregateOutcome, decidingLeg, tiesOf } from '@/lib/ties'
 import { createTournament } from '@/lib/tournaments'
 import type { Fixture, Participant } from '@/lib/types'
+import { env } from '@/lib/env'
 
 export type ActionState = { ok?: string; error?: string } | null
 
@@ -70,7 +71,7 @@ export async function login(_: ActionState, form: FormData): Promise<ActionState
 }
 
 export async function register(_: ActionState, form: FormData): Promise<ActionState> {
-  if (process.env.REGISTRATION_OPEN === 'false') return { error: 'Ask the admin to add you' }
+  if (env('REGISTRATION_OPEN') === 'false') return { error: 'Ask the admin to add you' }
   const name = String(form.get('name') ?? '').trim()
   const pin = String(form.get('pin') ?? '')
   if (name.length < 2 || name.length > 30) return { error: 'Name must be 2–30 characters' }

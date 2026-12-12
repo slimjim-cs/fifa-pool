@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { getDb } from '@/lib/db'
 import { runTick } from '@/lib/engine/tick'
 import { getOddsApi } from '@/lib/odds-api'
+import { env } from '@/lib/env'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 60
@@ -12,7 +13,7 @@ export const maxDuration = 60
  * `Authorization: Bearer $CRON_SECRET` automatically when CRON_SECRET is set.
  */
 export async function GET(request: Request) {
-  const secret = process.env.CRON_SECRET
+  const secret = env('CRON_SECRET')
   if (secret && request.headers.get('authorization') !== `Bearer ${secret}`) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }

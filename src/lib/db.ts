@@ -1,5 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
+import { env } from './env'
 
 /**
  * Minimal database interface: parameterised SQL ($1, $2, ...) plus transactions.
@@ -90,7 +91,7 @@ const globalForDb = globalThis as unknown as { __poolDb?: Promise<Db> }
 /** Shared app database (one per server process). */
 export function getDb(): Promise<Db> {
   if (!globalForDb.__poolDb) {
-    const url = process.env.DATABASE_URL
+    const url = env('DATABASE_URL')
     globalForDb.__poolDb = url
       ? createPgDb(url)
       : createPgliteDb(path.join(process.cwd(), '.data', 'pglite'))

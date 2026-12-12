@@ -1,3 +1,4 @@
+import { env } from './env'
 import type { ApiBookmaker } from './odds-api'
 import { sameTeam } from './teams'
 
@@ -26,7 +27,7 @@ export function consensusH2h(
   bookmakers: ApiBookmaker[],
   home: string,
   away: string,
-  preferred = process.env.ODDS_BOOKMAKER,
+  preferred = env('ODDS_BOOKMAKER'),
 ): (MatchOdds & { books: number }) | null {
   const rows: MatchOdds[] = []
   let preferredRow: MatchOdds | null = null

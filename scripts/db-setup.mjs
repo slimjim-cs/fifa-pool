@@ -9,8 +9,10 @@ import pg from 'pg'
 let url = process.env.DATABASE_URL
 if (!url && fs.existsSync('.env.local')) {
   const line = fs.readFileSync('.env.local', 'utf8').split(/\r?\n/).find((l) => l.startsWith('DATABASE_URL='))
-  url = line?.slice('DATABASE_URL='.length).trim().replace(/^['"]|['"]$/g, '')
+  url = line?.slice('DATABASE_URL='.length)
 }
+// Forgive quotes, spaces or a copied "DATABASE_URL=" prefix (as in src/lib/env.ts).
+url = url?.trim().replace(/^DATABASE_URL=/, '').trim().replace(/^(['"])(.*)\1$/, '$2').trim()
 if (!url) {
   console.error('Set DATABASE_URL (Supabase: Project Settings → Database → Connection string → Transaction pooler).')
   process.exit(1)

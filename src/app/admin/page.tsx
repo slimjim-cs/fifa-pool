@@ -7,6 +7,7 @@ import { creditsRemaining } from '@/lib/engine/context'
 import { COMPETITIONS, FORMATS } from '@/lib/formats'
 import { getStages, listTournaments } from '@/lib/tournaments'
 import type { Fixture, Participant } from '@/lib/types'
+import { env } from '@/lib/env'
 
 export default async function AdminPage() {
   await requireAdmin()
@@ -41,7 +42,7 @@ export default async function AdminPage() {
       }),
     ),
   )
-  const apiConfigured = !!process.env.ODDS_API_KEY
+  const apiConfigured = !!env('ODDS_API_KEY')
 
   return (
     <div className="stack">

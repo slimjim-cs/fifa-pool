@@ -4,6 +4,7 @@ import { cookies } from 'next/headers'
 import { redirect } from 'next/navigation'
 import { getDb } from './db'
 import type { Participant } from './types'
+import { env } from './env'
 
 /**
  * Lightweight auth for a friends' pool: each player has a name + 4–8 digit PIN
@@ -21,7 +22,7 @@ interface Session {
 }
 
 function secret(): string {
-  const s = process.env.SESSION_SECRET
+  const s = env('SESSION_SECRET')
   if (s) return s
   if (process.env.NODE_ENV === 'production') throw new Error('SESSION_SECRET must be set in production')
   return 'dev-only-secret'
@@ -102,7 +103,7 @@ export function verifyPin(pin: string, stored: string): boolean {
 }
 
 export function checkAdminPassword(password: string): boolean {
-  const expected = process.env.ADMIN_PASSWORD
+  const expected = env('ADMIN_PASSWORD')
   if (!expected) return process.env.NODE_ENV !== 'production' && password === 'admin'
   const a = crypto.createHash('sha256').update(password).digest()
   const b = crypto.createHash('sha256').update(expected).digest()

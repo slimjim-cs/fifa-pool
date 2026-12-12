@@ -2,6 +2,7 @@ import { adminLogin, login, register } from '../actions'
 import { ActionForm } from '@/components/client'
 import { getDb } from '@/lib/db'
 import type { SearchParams } from '@/lib/page-data'
+import { env } from '@/lib/env'
 
 export default async function LoginPage({ searchParams }: { searchParams: SearchParams }) {
   const sp = await searchParams
@@ -9,7 +10,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Search
   const players = await db.query<{ id: number; name: string; has_pin: boolean }>(
     `select id, name, pin_hash is not null as has_pin from participants where active and bot_strategy is null order by name`,
   )
-  const registration = process.env.REGISTRATION_OPEN !== 'false'
+  const registration = env('REGISTRATION_OPEN') !== 'false'
 
   return (
     <div className="login stack">

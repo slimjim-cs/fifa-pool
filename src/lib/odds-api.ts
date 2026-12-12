@@ -1,3 +1,5 @@
+import { env } from './env'
+
 /**
  * Typed client for The Odds API v4 (https://the-odds-api.com/liveapi/guides/v4/).
  *
@@ -73,7 +75,7 @@ export class HttpOddsApi implements OddsApi {
 
   constructor(
     private apiKey: string,
-    private regions = process.env.ODDS_API_REGIONS || 'eu',
+    private regions = env('ODDS_API_REGIONS') || 'eu',
   ) {}
 
   lastCredits() {
@@ -121,6 +123,6 @@ export class HttpOddsApi implements OddsApi {
 }
 
 export function getOddsApi(): OddsApi | null {
-  const key = process.env.ODDS_API_KEY?.trim().replace(/^['"]|['"]$/g, '')
+  const key = env('ODDS_API_KEY')
   return key ? new HttpOddsApi(key) : null
 }
